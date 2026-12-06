@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pillion.core.AppInfo
 import app.pillion.core.DashDpi
+import app.pillion.core.DashImageType
 import app.pillion.core.DashMargins
 import app.pillion.core.DashMarginColor
 import app.pillion.core.DashApp
@@ -74,6 +75,8 @@ internal fun SettingsScreen(
     onQuality: (Int) -> Unit,
     maxFps: Int,
     onMaxFps: (Int) -> Unit,
+    dashImageType: DashImageType = DashImageType.DEFAULT,
+    onDashImageType: (DashImageType) -> Unit = {},
     themeMode: ThemeMode,
     onThemeMode: (ThemeMode) -> Unit,
     dashSupported: Boolean = false,
@@ -259,10 +262,13 @@ internal fun SettingsScreen(
             SettingSlider("Image quality", "$quality", quality.toFloat(), 10f, 80f) { onQuality(it.roundToInt()) }
             GroupDivider()
             SettingSlider("Max frame rate", "$maxFps fps", maxFps.toFloat(), 1f, 15f, steps = 13) { onMaxFps(it.roundToInt()) }
+            GroupDivider()
+            ImageTypeSelector(dashImageType, onDashImageType)
         }
         Text(
             "Higher quality looks sharper but makes the picture less smooth. The FPS cap " +
-                "saves battery and reduces heat.",
+                "saves battery and reduces heat. Image type (experimental) changes which dash layout the " +
+                "picture is shown in; restart the cast to apply it.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 6.dp, top = 8.dp, end = 6.dp),
@@ -453,6 +459,29 @@ private fun PixelMarginSelector(label: String, px: Int, maximum: Int, onChange: 
             Text("$maximum px", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+@Composable
+private fun ImageTypeSelector(selected: DashImageType, onSelect: (DashImageType) -> Unit) {
+    var choosing by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().clickable { choosing = true }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Dash image type", style = MaterialTheme.typography.bodyLarge)
+            Text(selected.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text("Change", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+    }
+    if (choosing) AlertDialog(onDismissRequest = { choosing = false }, title = { Text("Dash image type") },
+        text = { Column { DashImageType.values().forEachIndexed { i, option ->
+            Row(Modifier.fillMaxWidth().clickable { onSelect(option); choosing = false }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(option.label)
+                    Text(option.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (selected == option) Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            }
+            if (i < DashImageType.values().lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+        } } },
+        confirmButton = { TextButton(onClick = { choosing = false }) { Text("Cancel") } })
 }
 @Composable
 private fun MarginColorSelector(selected: DashMarginColor, onSelect: (DashMarginColor) -> Unit) {

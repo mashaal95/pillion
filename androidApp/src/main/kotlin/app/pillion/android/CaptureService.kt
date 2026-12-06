@@ -18,6 +18,7 @@ import android.util.Log
 import app.pillion.core.DashMargins
 import app.pillion.core.DashMarginColor
 import app.pillion.core.DashDpi
+import app.pillion.core.DashImageType
 import app.pillion.core.DashResolution
 import app.pillion.core.MirrorEngine
 import app.pillion.core.ScreenSource
@@ -44,6 +45,7 @@ class CaptureService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var engine: MirrorEngine? = null
+    private var imageType: Int = DashImageType.DEFAULT.wire
     private var wakeLock: PowerManager.WakeLock? = null
     private var dashEnabled = false
     private var dashSource: DashStreamScreenSource? = null
@@ -73,6 +75,8 @@ class CaptureService : Service() {
         _state.value = MirrorState.Connecting
         val quality = intent?.getIntExtra(EXTRA_QUALITY, 40) ?: 40
         val fps = intent?.getIntExtra(EXTRA_MAX_FPS, 15) ?: 15
+        imageType = intent?.getIntExtra(EXTRA_IMAGE_TYPE, DashImageType.DEFAULT.wire) ?: DashImageType.DEFAULT.wire
+        Log.i(TAG, "imageType=$imageType (${DashImageType.fromWire(imageType).name})")
         if (dashEnabled) startDashSession(quality, fps, dashResolutionFrom(intent), intent?.getStringExtra(EXTRA_DASH_COMPONENT), DashDpi.snap(intent?.getIntExtra(EXTRA_DASH_DPI, DashDpi.DEFAULT) ?: DashDpi.DEFAULT),
             DashMargins.clamped(intent?.getIntExtra(EXTRA_MARGIN_LEFT, 0) ?: 0, intent?.getIntExtra(EXTRA_MARGIN_BOTTOM, 0) ?: 0),
             DashMarginColor.fromName(intent?.getStringExtra(EXTRA_MARGIN_COLOR)))
@@ -253,7 +257,7 @@ class CaptureService : Service() {
         maxFps: Int,
         retryInitialConnection: Boolean = false,
     ) {
-        val mirror = MirrorEngine(RfcommByteChannel(), screen, maxFps, retryInitialConnection = retryInitialConnection)
+        val mirror = MirrorEngine(RfcommByteChannel(), screen, maxFps, imageType, retryInitialConnection = retryInitialConnection)
         engine = mirror
         scope.launch {
             mirror.state.collect { state ->
@@ -390,6 +394,7 @@ class CaptureService : Service() {
         const val ACTION_STOP = "app.pillion.action.STOP"
         const val EXTRA_QUALITY = "quality"
         const val EXTRA_MAX_FPS = "maxFps"
+        const val EXTRA_IMAGE_TYPE = "imageType"
         /** When true, the session switches to the dedicated dash display whenever the phone is locked. */
         const val EXTRA_DASH_ENABLED = "dashEnabled"
         const val EXTRA_DASH_COMPONENT = "dashComponent"

@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import app.pillion.core.AppInfo
 import app.pillion.core.DashSetup
 import app.pillion.core.DashDpi
+import app.pillion.core.DashImageType
 import app.pillion.core.DashMargins
 import app.pillion.core.DashMarginColor
 import app.pillion.core.DashAppCatalog
@@ -78,6 +79,7 @@ fun App(
         var dashDpi by remember { mutableStateOf(settingsStore?.dashDpi() ?: DashDpi.DEFAULT) }
         var dashMargins by remember { mutableStateOf(settingsStore?.dashMargins() ?: DashMargins()) }
         var dashMarginColor by remember { mutableStateOf(settingsStore?.dashMarginColor() ?: DashMarginColor.Black) }
+        var dashImageType by remember { mutableStateOf(settingsStore?.dashImageType() ?: DashImageType.DEFAULT) }
         var dashAppPackage by remember { mutableStateOf(settingsStore?.dashAppPackage()) }
         val dashApps = remember(dashAppCatalog) { dashAppCatalog?.availableApps().orEmpty() }
         var dashStartError by remember { mutableStateOf<String?>(null) }
@@ -111,6 +113,8 @@ fun App(
                 onQuality = { quality = it },
                 maxFps = maxFps,
                 onMaxFps = { maxFps = it },
+                dashImageType = dashImageType,
+                onDashImageType = { dashImageType = it; settingsStore?.setDashImageType(it) },
                 themeMode = themeMode,
                 onThemeMode = { themeMode = it; settingsStore?.setThemeMode(it) },
                 dashSupported = dashSetup != null,
@@ -153,7 +157,7 @@ fun App(
                 update = update,
                 onOpenSettings = { showSettings = true },
                 onStart = {
-                    if (acknowledged) controller.start(MirrorSettings(quality, maxFps, dashResolution))
+                    if (acknowledged) controller.start(MirrorSettings(quality, maxFps, dashResolution, dashImageType = dashImageType))
                     else showDisclaimer = true
                 },
                 onStop = controller::stop,
@@ -167,7 +171,7 @@ fun App(
                         dashStartError = "The selected app is unavailable. Choose another app in Settings."
                     } else {
                         dashStartError = null
-                        onStartDash?.invoke(MirrorSettings(quality, maxFps, dashResolution, dashDpi, dashMargins, dashMarginColor))
+                        onStartDash?.invoke(MirrorSettings(quality, maxFps, dashResolution, dashDpi, dashMargins, dashMarginColor, dashImageType))
                     }
                 },
                 onStopDash = { onStopDash?.invoke() },
@@ -178,7 +182,7 @@ fun App(
             ExperimentalDialog(onDismiss = {
                 showDisclaimer = false
                 acknowledged = true
-                controller.start(MirrorSettings(quality, maxFps, dashResolution))
+                controller.start(MirrorSettings(quality, maxFps, dashResolution, dashImageType = dashImageType))
             })
         } else if (update != null && !updateDismissed) {
             UpdateDialog(

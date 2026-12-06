@@ -1,5 +1,6 @@
 package app.pillion
 
+import app.pillion.core.DashImageType
 import app.pillion.core.DashResolution
 import app.pillion.core.MirrorSettings
 import kotlin.test.Test
@@ -28,5 +29,16 @@ class CoreModelTest {
         assertEquals(40, s.quality)
         assertEquals(15, s.maxFps)
         assertEquals(DashResolution.DEFAULT, s.dashResolution)
+        assertEquals(DashImageType.Expanded, s.dashImageType)
+    }
+
+    @Test
+    fun dash_image_type_matches_streetcross_wire_values() {
+        assertEquals(3, DashImageType.DEFAULT.wire)
+        assertEquals(0, DashImageType.Navigation.wire)
+        assertEquals(1, DashImageType.JunctionView.wire)
+        assertEquals(DashImageType.Navigation, DashImageType.fromWire(0))
+        assertEquals(DashImageType.DEFAULT, DashImageType.fromName("nonsense"))
+        assertEquals(DashImageType.DEFAULT, DashImageType.fromWire(99))
     }
 }

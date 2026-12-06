@@ -22,6 +22,8 @@ interface SettingsStore {
     fun setDashMargins(margins: DashMargins) {}
     fun dashMarginColor(): DashMarginColor = DashMarginColor.Black
     fun setDashMarginColor(color: DashMarginColor) {}
+    fun dashImageType(): DashImageType = DashImageType.DEFAULT
+    fun setDashImageType(type: DashImageType) {}
 
     /** Package selected for dedicated VD. Null means no choice yet. */
     fun dashAppPackage(): String? = null

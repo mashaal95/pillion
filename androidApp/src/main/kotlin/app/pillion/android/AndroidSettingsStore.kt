@@ -2,6 +2,7 @@ package app.pillion.android
 
 import android.content.Context
 import app.pillion.core.DashDpi
+import app.pillion.core.DashImageType
 import app.pillion.core.DashMargins
 import app.pillion.core.DashMarginColor
 import app.pillion.core.DashResolution
@@ -50,6 +51,8 @@ class AndroidSettingsStore(context: Context) : SettingsStore {
     }
     override fun dashMarginColor() = DashMarginColor.fromName(prefs.getString("dash_margin_color", null))
     override fun setDashMarginColor(color: DashMarginColor) { prefs.edit().putString("dash_margin_color", color.name).apply() }
+    override fun dashImageType() = DashImageType.fromName(prefs.getString("dash_image_type", null))
+    override fun setDashImageType(type: DashImageType) { prefs.edit().putString("dash_image_type", type.name).apply() }
 
     override fun dashAppPackage(): String? = prefs.getString(KEY_DASH_APP, null)
 
