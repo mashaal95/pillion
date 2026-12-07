@@ -55,6 +55,10 @@ class AndroidSettingsStore(context: Context) : SettingsStore {
     override fun setDashImageType(type: DashImageType) { prefs.edit().putString("dash_image_type", type.name).apply() }
     override fun dashCropEnabled() = prefs.getBoolean("dash_crop", false)
     override fun setDashCropEnabled(enabled: Boolean) { prefs.edit().putBoolean("dash_crop", enabled).apply() }
+    override fun dashCropTop() = prefs.getInt("dash_crop_top", 220)
+    override fun setDashCropTop(px: Int) { prefs.edit().putInt("dash_crop_top", px).apply() }
+    override fun dashCropBottom() = prefs.getInt("dash_crop_bottom", 100)
+    override fun setDashCropBottom(px: Int) { prefs.edit().putInt("dash_crop_bottom", px).apply() }
 
     override fun dashAppPackage(): String? = prefs.getString(KEY_DASH_APP, null)
 

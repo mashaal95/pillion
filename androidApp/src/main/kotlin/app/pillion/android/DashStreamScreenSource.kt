@@ -30,6 +30,8 @@ class DashStreamScreenSource(
     private val margins: DashMargins = DashMargins(),
     private val marginColor: DashMarginColor = DashMarginColor.Black,
     private val cropEnabled: Boolean = false,
+    private val cropTop: Int = 220,
+    private val cropBottom: Int = 100,
 ) : ScreenSource {
     private val appContext = context.applicationContext
     private val sessionDpi = DashDpi.snap(dpi)
@@ -192,7 +194,7 @@ class DashStreamScreenSource(
             latest = null
             gate.reconnect()
         }
-        request?.let { send(s, "SIZE ${it.width} ${it.height} ${it.revision} $sessionDpi ${margins.left} ${margins.bottom} ${marginColor.name} $cropEnabled\n") }
+        request?.let { send(s, "SIZE ${it.width} ${it.height} ${it.revision} $sessionDpi ${margins.left} ${margins.bottom} ${marginColor.name} $cropEnabled $cropTop $cropBottom\n") }
         val component = desiredComponent
         if (component == null) {
             if (explicitDemote) send(s, "DEMOTE\n")

@@ -29,6 +29,7 @@ internal object ServiceType {
     const val ZOOM = 14
     const val ROAD = 3
     const val SPEED_LIMIT = 17
+    const val VIA_POINT_COUNT = 18
     const val NAVIGATION_INFO = 19
     const val ETA = 1
     const val CUR_ROAD_NAME = 3

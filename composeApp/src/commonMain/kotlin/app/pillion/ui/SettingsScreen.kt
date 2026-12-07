@@ -79,6 +79,10 @@ internal fun SettingsScreen(
     onDashImageType: (DashImageType) -> Unit = {},
     dashCropEnabled: Boolean = false,
     onDashCropEnabled: (Boolean) -> Unit = {},
+    dashCropTop: Int = 220,
+    onDashCropTop: (Int) -> Unit = {},
+    dashCropBottom: Int = 100,
+    onDashCropBottom: (Int) -> Unit = {},
     themeMode: ThemeMode,
     onThemeMode: (ThemeMode) -> Unit,
     dashSupported: Boolean = false,
@@ -278,6 +282,16 @@ internal fun SettingsScreen(
                     )
                 }
                 Switch(checked = dashCropEnabled, onCheckedChange = onDashCropEnabled)
+            }
+            if (dashCropEnabled) {
+                GroupDivider()
+                SettingSlider("Top crop (turn banner)", "${dashCropTop} px", dashCropTop.toFloat(), 0f, 400f, steps = 39) {
+                    onDashCropTop((it / 10f).roundToInt() * 10)
+                }
+                GroupDivider()
+                SettingSlider("Bottom crop (ETA bar)", "${dashCropBottom} px", dashCropBottom.toFloat(), 0f, 300f, steps = 29) {
+                    onDashCropBottom((it / 10f).roundToInt() * 10)
+                }
             }
             GroupDivider()
             ImageTypeSelector(dashImageType, onDashImageType)

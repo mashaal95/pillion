@@ -26,6 +26,10 @@ interface SettingsStore {
     fun setDashImageType(type: DashImageType) {}
     fun dashCropEnabled(): Boolean = false
     fun setDashCropEnabled(enabled: Boolean) {}
+    fun dashCropTop(): Int = 220
+    fun setDashCropTop(px: Int) {}
+    fun dashCropBottom(): Int = 100
+    fun setDashCropBottom(px: Int) {}
 
     /** Package selected for dedicated VD. Null means no choice yet. */
     fun dashAppPackage(): String? = null

@@ -79,7 +79,10 @@ class CaptureService : Service() {
         Log.i(TAG, "imageType=$imageType (${DashImageType.fromWire(imageType).name})")
         if (dashEnabled) startDashSession(quality, fps, dashResolutionFrom(intent), intent?.getStringExtra(EXTRA_DASH_COMPONENT), DashDpi.snap(intent?.getIntExtra(EXTRA_DASH_DPI, DashDpi.DEFAULT) ?: DashDpi.DEFAULT),
             DashMargins.clamped(intent?.getIntExtra(EXTRA_MARGIN_LEFT, 0) ?: 0, intent?.getIntExtra(EXTRA_MARGIN_BOTTOM, 0) ?: 0),
-            DashMarginColor.fromName(intent?.getStringExtra(EXTRA_MARGIN_COLOR)), intent?.getBooleanExtra(EXTRA_CROP_ENABLED, false) ?: false)
+            DashMarginColor.fromName(intent?.getStringExtra(EXTRA_MARGIN_COLOR)),
+            intent?.getBooleanExtra(EXTRA_CROP_ENABLED, false) ?: false,
+            intent?.getIntExtra(EXTRA_CROP_TOP, 220) ?: 220,
+            intent?.getIntExtra(EXTRA_CROP_BOTTOM, 100) ?: 100)
         else startMirrorSession(quality, fps)
         return START_NOT_STICKY
     }
@@ -123,7 +126,7 @@ class CaptureService : Service() {
         }, fps)
     }
 
-    private fun startDashSession(quality: Int, fps: Int, resolution: DashResolution, component: String?, dpi: Int, margins: DashMargins, marginColor: DashMarginColor, cropEnabled: Boolean) {
+    private fun startDashSession(quality: Int, fps: Int, resolution: DashResolution, component: String?, dpi: Int, margins: DashMargins, marginColor: DashMarginColor, cropEnabled: Boolean, cropTop: Int, cropBottom: Int) {
         if (component.isNullOrBlank()) {
             fail("Select an app to display in Settings")
             return
@@ -134,7 +137,7 @@ class CaptureService : Service() {
             fail("VD foreground service unavailable")
             return
         }
-        val source = DashStreamScreenSource(this, dpi, margins, marginColor, cropEnabled)
+        val source = DashStreamScreenSource(this, dpi, margins, marginColor, cropEnabled, cropTop, cropBottom)
         dashSource = source
         val modeSource = DashModeScreenSource(source)
         dashModeSource = modeSource
@@ -403,6 +406,8 @@ class CaptureService : Service() {
         const val EXTRA_MARGIN_BOTTOM = "marginBottom"
         const val EXTRA_MARGIN_COLOR = "marginColor"
         const val EXTRA_CROP_ENABLED = "cropEnabled"
+        const val EXTRA_CROP_TOP = "cropTop"
+        const val EXTRA_CROP_BOTTOM = "cropBottom"
         const val EXTRA_DASH_WIDTH = "dashWidth"
         const val EXTRA_DASH_HEIGHT = "dashHeight"
 

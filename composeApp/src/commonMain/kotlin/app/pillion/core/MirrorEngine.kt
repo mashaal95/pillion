@@ -177,6 +177,9 @@ class MirrorEngine(
                 if (currentNav.active != lastSnapshot.active) {
                     val navStatus = if (currentNav.active) byteArrayOf(1, 0) else byteArrayOf(0, 0)
                     channel.write(NaviLiteCodec.build(FRAME_TYPE_PHONE, ServiceType.NAV_STATUS, PDT_VALUE, navStatus))
+                    if (currentNav.active) {
+                        channel.write(NaviLiteCodec.build(FRAME_TYPE_PHONE, ServiceType.VIA_POINT_COUNT, PDT_VALUE, byteArrayOf(0, 0)))
+                    }
                 }
                 if (currentNav.active) {
                     if (currentNav.nextRoadName != lastSnapshot.nextRoadName && currentNav.nextRoadName.isNotEmpty()) {
@@ -260,7 +263,11 @@ class MirrorEngine(
 
     private fun sendImage(jpeg: ByteArray) {
         val payload = ByteArray(3 + jpeg.size)
-        payload[0] = imageType.toByte()
+        // Match StreetCross LinkCardMapUpdateService: send IMAGE_NAVIGATION (0) while actively
+        // navigating so the MT-07 dash opens the native left 120px turn-by-turn card and shifts
+        // the 480x240 map flush right; use configured imageType (default Expanded 3) when idle.
+        val effectiveImageType = if (NavigationState.snapshot.value.active) 0 else imageType
+        payload[0] = effectiveImageType.toByte()
         payload[1] = (seq and 0xff).toByte()
         payload[2] = ((seq ushr 8) and 0xff).toByte()
         jpeg.copyInto(payload, 3)
