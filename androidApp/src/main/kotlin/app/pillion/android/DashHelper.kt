@@ -32,7 +32,7 @@ object DashHelper {
     // A freshly-spawned helper takes ~1-2s to create the display + bind its socket; don't respawn
     // (which pkills it) until it's had time to come up, or the watchdog thrashes in a respawn loop.
     private const val SPAWN_GRACE_MS = 8_000L
-    private const val TOKEN_FILE = "dash_helper_token"
+    private const val TOKEN_FILE = "dash_helper_token_v2"
 
     @Volatile private var lastSpawnAt = 0L
     // Watchdog lifecycle must never wait for ensureRunning() holding the helper/ADB lock.

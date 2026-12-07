@@ -85,7 +85,10 @@ object DashServer {
     private const val FLAG_DEVICE_DISPLAY_GROUP = 1 shl 15
 
     private const val FLAGS = FLAG_PUBLIC or FLAG_PRESENTATION or FLAG_OWN_CONTENT_ONLY or
-        FLAG_SUPPORTS_TOUCH or FLAG_ROTATES_WITH_CONTENT or
+        FLAG_SUPPORTS_TOUCH or
+        // Do NOT set FLAG_ROTATES_WITH_CONTENT: omitting it keeps AOSP DisplayRotation's
+        // isDefaultFixedToUserRotation() true on the secondary virtual display, so the
+        // phone's physical accelerometer / portrait lock never flips the dash out of landscape.
         // The dedicated VD should not request Android status/navigation bars.
         FLAG_TRUSTED or FLAG_OWN_DISPLAY_GROUP or
         FLAG_ALWAYS_UNLOCKED or FLAG_TOUCH_FEEDBACK_DISABLED or
@@ -166,6 +169,7 @@ object DashServer {
             )
             this.display = display
             displayId = display.display.displayId
+            lockDisplayToLandscape(displayId)
             Log.i(
                 TAG,
                 "trusted display created id=$displayId virtual=${virtualWidth}x$virtualHeight " +
@@ -412,6 +416,7 @@ object DashServer {
     /** Move the foreground app onto the dash display and start encoding (phone just locked). */
     private fun promoteApp(component: String) {
         if (displayId < 0 || component.isEmpty()) return
+        lockDisplayToLandscape(displayId)
         relocateApp(component, displayId)
         lastComponent = component
         capturing = true
@@ -419,6 +424,59 @@ object DashServer {
         setMainDisplayPower(false) // turn the phone's own panel off (it stays awake → dash keeps rendering)
         startPanelOffRetries()
         Log.i(TAG, "promoted $component to display $displayId")
+    }
+
+    /**
+     * Pin the virtual display to its natural landscape orientation (Surface.ROTATION_0, since
+     * virtualWidth > virtualHeight) and ignore portrait orientation requests from activities or
+     * the phone's physical accelerometer. Never touches display 0.
+     */
+    private fun lockDisplayToLandscape(targetDisplayId: Int) {
+        if (targetDisplayId <= 0) return
+        val wm = windowService
+        var fixedOk = false
+        var freezeOk = false
+        var ignoreOk = false
+        if (wm != null) {
+            // IWindowManager.FIXED_TO_USER_ROTATION_ENABLED = 2
+            fixedOk = runCatching {
+                wm.javaClass.getMethod("setFixedToUserRotation", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+                    .invoke(wm, targetDisplayId, 2)
+            }.onFailure { Log.w(TAG, "wm: setFixedToUserRotation: ${reason(it)}") }.isSuccess
+
+            // Surface.ROTATION_0 = 0 (natural landscape on our 2:1 virtual display)
+            freezeOk = runCatching {
+                val m3 = wm.javaClass.methods.firstOrNull {
+                    it.name == "freezeDisplayRotation" && it.parameterTypes.size == 3
+                }
+                if (m3 != null) {
+                    m3.invoke(wm, targetDisplayId, 0, "pillion-dash")
+                } else {
+                    wm.javaClass.getMethod("freezeDisplayRotation", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+                        .invoke(wm, targetDisplayId, 0)
+                }
+            }.onFailure { Log.w(TAG, "wm: freezeDisplayRotation: ${reason(it)}") }.isSuccess
+
+            // Ignore portrait orientation requests from activities on the virtual display (Android 12+)
+            ignoreOk = runCatching {
+                wm.javaClass.getMethod("setIgnoreOrientationRequest", Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+                    .invoke(wm, targetDisplayId, true)
+            }.onFailure { Log.w(TAG, "wm: setIgnoreOrientationRequest: ${reason(it)}") }.isSuccess
+        }
+        if (!fixedOk) runCatching { exec("wm", "set-fix-to-user-rotation", "-d", targetDisplayId.toString(), "enabled") }
+        if (!freezeOk) runCatching { exec("wm", "user-rotation", "-d", targetDisplayId.toString(), "lock", "0") }
+        if (!ignoreOk) runCatching { exec("wm", "set-ignore-orientation-request", "-d", targetDisplayId.toString(), "true") }
+        Log.i(TAG, "wm: locked display $targetDisplayId to landscape (fixed=$fixedOk freeze=$freezeOk ignoreReq=$ignoreOk)")
+    }
+
+    /** IWindowManager binder, for locking the virtual display's rotation to landscape. */
+    private val windowService: Any? by lazy {
+        runCatching {
+            val binder = Class.forName("android.os.ServiceManager")
+                .getMethod("getService", String::class.java).invoke(null, "window")
+            val stub = Class.forName("android.view.IWindowManager\$Stub")
+            stub.methods.first { it.name == "asInterface" }.invoke(null, binder)
+        }.onFailure { Log.w(TAG, "wm: no IWindowManager: ${reason(it)}") }.getOrNull()
     }
 
     /**

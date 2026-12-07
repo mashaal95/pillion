@@ -3,6 +3,7 @@ package app.pillion.core
 import app.pillion.protocol.FRAME_TYPE_PHONE
 import app.pillion.protocol.NaviLiteCodec
 import app.pillion.protocol.PDT_POINTER
+import app.pillion.protocol.PDT_VALUE
 import app.pillion.protocol.ServiceType
 import kotlin.concurrent.Volatile
 import kotlinx.coroutines.CoroutineScope
@@ -168,19 +169,33 @@ class MirrorEngine(
         var ackMsMax = 0L
         var consecutiveTimeouts = 0
 
-        var lastNavActive = false
-        var lastRoadName = ""
+        var lastSnapshot = NavigationSnapshot()
 
         while (running) {
-            if (NavigationState.active.value != lastNavActive) {
-                lastNavActive = NavigationState.active.value
-                val navStatus = if (lastNavActive) byteArrayOf(1, 0) else byteArrayOf(0, 0)
-                channel.write(NaviLiteCodec.build(FRAME_TYPE_PHONE, ServiceType.NAV_STATUS, PDT_VALUE, navStatus))
-            }
-            if (lastNavActive && NavigationState.turnText.value != lastRoadName) {
-                lastRoadName = NavigationState.turnText.value
-                val bytes = lastRoadName.encodeToByteArray().take(64).toByteArray()
-                channel.write(NaviLiteCodec.build(FRAME_TYPE_PHONE, ServiceType.CUR_ROAD_NAME, PDT_POINTER, bytes))
+            val currentNav = NavigationState.snapshot.value
+            if (currentNav != lastSnapshot) {
+                if (currentNav.active != lastSnapshot.active) {
+                    val navStatus = if (currentNav.active) byteArrayOf(1, 0) else byteArrayOf(0, 0)
+                    channel.write(NaviLiteCodec.build(FRAME_TYPE_PHONE, ServiceType.NAV_STATUS, PDT_VALUE, navStatus))
+                }
+                if (currentNav.active) {
+                    if (currentNav.nextRoadName != lastSnapshot.nextRoadName && currentNav.nextRoadName.isNotEmpty()) {
+                        val roadBytes = currentNav.nextRoadName.encodeToByteArray().take(64).toByteArray()
+                        channel.write(NaviLiteCodec.build(FRAME_TYPE_PHONE, ServiceType.CUR_ROAD_NAME, PDT_POINTER, roadBytes))
+                    }
+                    currentNav.packEta()?.let { etaBytes ->
+                        channel.write(NaviLiteCodec.build(FRAME_TYPE_PHONE, ServiceType.ETA, PDT_POINTER, etaBytes))
+                    }
+                    channel.write(
+                        NaviLiteCodec.build(
+                            FRAME_TYPE_PHONE,
+                            ServiceType.NAVIGATION_INFO,
+                            PDT_POINTER,
+                            currentNav.packNavigationInfo(),
+                        ),
+                    )
+                }
+                lastSnapshot = currentNav
             }
 
             val jpeg = screen.latestFrame()
