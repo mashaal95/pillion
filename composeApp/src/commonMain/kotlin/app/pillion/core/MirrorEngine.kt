@@ -171,13 +171,45 @@ class MirrorEngine(
 
         var lastSnapshot = NavigationSnapshot()
         var lastNavSyncMs = 0L
+        var lastManoeuvreKey: String? = null
+        var manoeuvreIndex = 0
+        dashRequestedContent = false
+        mapPaused = false
 
         while (running) {
             val currentNav = NavigationState.snapshot.value
             val nowNavMs = nowMs()
             val navChanged = currentNav != lastSnapshot
             val periodicRefresh = currentNav.active && (nowNavMs - lastNavSyncMs >= 2000L)
+            val dashAsked = dashRequestedContent
+            dashRequestedContent = false
+            if (currentNav.active && (!lastSnapshot.active || dashAsked)) {
+                // StreetCross: a route calculation 0 -> 100 % -> done, then "navigating". The dash
+                // only fills its left turn panel for a route it has seen start.
+                Logger.d("session: route start (dashAsked=$dashAsked)")
+                for (p in intArrayOf(0, 100, 0xff)) {
+                    channel.write(NaviLiteCodec.build(FRAME_TYPE_PHONE, ServiceType.ROUTE_CALC_PROGRESS, PDT_VALUE, byteArrayOf(p.toByte(), 0)))
+                }
+                channel.write(NaviLiteCodec.build(FRAME_TYPE_PHONE, ServiceType.NAV_STATUS, PDT_VALUE, byteArrayOf(1, 0)))
+                channel.write(NaviLiteCodec.build(FRAME_TYPE_PHONE, ServiceType.VIA_POINT_COUNT, PDT_VALUE, NavigationSnapshot.u16(0)))
+                lastManoeuvreKey = null
+            }
+            if (currentNav.active && currentNav.manoeuvreKey != lastManoeuvreKey) {
+                // Google Maps only exposes the next turn, so the list is one row; its index advances
+                // per manoeuvre, matching StreetCross's window starting at the active turn.
+                if (lastManoeuvreKey != null) manoeuvreIndex++
+                lastManoeuvreKey = currentNav.manoeuvreKey
+                Logger.d("session: turn list index=$manoeuvreIndex icon=${currentNav.turnIcon} text='${currentNav.nextRoadName}'")
+                channel.write(NaviLiteCodec.build(FRAME_TYPE_PHONE, ServiceType.TBT_LIST, PDT_POINTER, NavigationSnapshot.u16(1) + byteArrayOf(0)))
+                channel.write(NaviLiteCodec.build(FRAME_TYPE_PHONE, ServiceType.TBT_LIST_DATA, PDT_POINTER, currentNav.packTurnListItem(manoeuvreIndex)))
+                channel.write(NaviLiteCodec.build(FRAME_TYPE_PHONE, ServiceType.ACTIVE_TBT_INDEX, PDT_VALUE, NavigationSnapshot.u16(manoeuvreIndex)))
+            }
+            if (!currentNav.active) {
+                lastManoeuvreKey = null
+                manoeuvreIndex = 0
+            }
             if (navChanged || periodicRefresh) {
+                if (navChanged) Logger.d("session: sending nav active=${currentNav.active} banner='${currentNav.bannerText}'")
                 if (currentNav.active != lastSnapshot.active || periodicRefresh) {
                     val navStatus = if (currentNav.active) byteArrayOf(1, 0) else byteArrayOf(0, 0)
                     channel.write(NaviLiteCodec.build(FRAME_TYPE_PHONE, ServiceType.NAV_STATUS, PDT_VALUE, navStatus))
@@ -199,12 +231,21 @@ class MirrorEngine(
                             FRAME_TYPE_PHONE,
                             ServiceType.NAVIGATION_INFO,
                             PDT_POINTER,
-                            currentNav.packNavigationInfo(),
+                            currentNav.packNavigationInfo(nowNavMs),
                         ),
                     )
                     lastNavSyncMs = nowNavMs
                 }
                 lastSnapshot = currentNav
+            }
+
+            if (mapPaused) {
+                // The dash asked for the map to stop (another dash screen is showing). Streaming on
+                // regardless is what preceded the link dropping; keep reading until it asks again.
+                while (true) onDashMessage(incomingFrames.tryReceive().getOrNull() ?: break)
+                if (incomingFrames.isClosedForReceive) incomingFrames.receive() // surfaces the link error
+                sleepMs(50)
+                continue
             }
 
             val jpeg = screen.latestFrame()
@@ -228,9 +269,15 @@ class MirrorEngine(
             if (seq == 2) Logger.d("session: first image sent (${jpeg.size} bytes)")
             // Match only this image's ACK. A late or malformed ACK must not unblock a later image,
             // and unrelated messages must not restart the 2-second deadline.
-            val acknowledged = awaitImageAck(incomingFrames, sentSeq, ACK_TIMEOUT_MS) { ignored ->
-                Logger.d("session: ignoring IMAGE_ACK expected=$sentSeq actual=${ignored ?: "malformed"}")
-            }
+            val acknowledged = awaitImageAck(
+                incomingFrames,
+                sentSeq,
+                ACK_TIMEOUT_MS,
+                onIgnoredAck = { ignored ->
+                    Logger.d("session: ignoring IMAGE_ACK expected=$sentSeq actual=${ignored ?: "malformed"}")
+                },
+                onOtherFrame = ::onDashMessage,
+            )
             if (!running) break
             if (!acknowledged) {
                 consecutiveTimeouts++
@@ -267,12 +314,47 @@ class MirrorEngine(
         }
     }
 
+    /** Set when the dash asks for the map or turn list; StreetCross answers with a route start. */
+    @Volatile private var dashRequestedContent = false
+
+    /** True between the dash's stop-map and start-map requests; no images are sent meanwhile. */
+    @Volatile private var mapPaused = false
+
+    private fun onDashMessage(frame: NaviFrameView) {
+        val contentType = frame.payload.firstOrNull()?.toInt()?.and(0xff)
+        when (frame.serviceType) {
+            ServiceType.START_CONTENT_REQUEST -> {
+                Logger.d("session: dash requests content type=$contentType")
+                if (contentType == 1 || contentType == 2) dashRequestedContent = true
+                if (contentType == 1 && mapPaused) {
+                    Logger.d("session: map resumed")
+                    mapPaused = false
+                }
+            }
+            ServiceType.STOP_CONTENT_REQUEST -> {
+                Logger.d("session: dash stops content type=$contentType")
+                if (contentType == 1 && !mapPaused) {
+                    mapPaused = true
+                    channel.write(NaviLiteCodec.build(FRAME_TYPE_PHONE, ServiceType.IMAGE_STOPPED, PDT_VALUE, ByteArray(0)))
+                }
+            }
+            VEHICLE_SPEED -> Unit // several per second; not useful in the log
+            else -> Logger.d("session: dash message service=${frame.serviceType} size=${frame.payload.size}")
+        }
+    }
+
     private fun sendImage(jpeg: ByteArray) {
         val payload = ByteArray(3 + jpeg.size)
         // Match StreetCross LinkCardMapUpdateService: send IMAGE_NAVIGATION (0) while actively
         // navigating so the MT-07 dash opens the native left 120px turn-by-turn card and shifts
         // the 480x240 map flush right; use configured imageType (default Expanded 3) when idle.
-        val effectiveImageType = if (NavigationState.snapshot.value.active) 0 else imageType
+        val nav = NavigationState.snapshot.value
+        val effectiveImageType = if (nav.active) 0 else imageType
+        // StreetCross re-sends the turn info ahead of every map frame on this dash generation
+        // (LinkCardMapUpdateService); sent only every few seconds, the left panel stays blank.
+        if (nav.active) {
+            channel.write(NaviLiteCodec.build(FRAME_TYPE_PHONE, ServiceType.NAVIGATION_INFO, PDT_POINTER, nav.packNavigationInfo(nowMs())))
+        }
         payload[0] = effectiveImageType.toByte()
         payload[1] = (seq and 0xff).toByte()
         payload[2] = ((seq ushr 8) and 0xff).toByte()
@@ -286,6 +368,7 @@ class MirrorEngine(
         const val RECONNECT_DELAY_MS = 1500L
         const val HANDSHAKE_TIMEOUT_MS = 5000L
         const val ACK_TIMEOUT_MS = 2000L
+        const val VEHICLE_SPEED = 65
     }
 }
 
@@ -295,6 +378,7 @@ internal suspend fun awaitImageAck(
     expectedSeq: Int,
     timeoutMs: Long,
     onIgnoredAck: (Int?) -> Unit = {},
+    onOtherFrame: (NaviFrameView) -> Unit = {},
 ): Boolean = withTimeoutOrNull(timeoutMs) {
     var matched = false
     while (!matched) {
@@ -302,6 +386,8 @@ internal suspend fun awaitImageAck(
         if (incoming.serviceType == ServiceType.IMAGE_ACK) {
             val actual = imageAckSequence(incoming.payload)
             if (actual == expectedSeq) matched = true else onIgnoredAck(actual)
+        } else {
+            onOtherFrame(incoming)
         }
     }
     matched

@@ -2,28 +2,24 @@ package app.pillion.core
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 class NavBannerTest {
     @Test
-    fun combinesTurnAndDestination() {
-        assertEquals(
-            "30 m Turn left onto High St / 10 min 9:45pm",
-            NavBanner.format("30 m", "Turn left onto High St", 10, 21 * 60 + 45),
-        )
-    }
-
-    @Test
-    fun longRoadNameKeepsDistanceAndDestination() {
-        val banner = NavBanner.format("1.2 km", "Turn right onto Very Long Boulevard Name Towards The City Centre", 512, 7 * 60 + 5)
-        assertTrue(banner.startsWith("1.2 km Turn right"), banner)
-        assertTrue(banner.endsWith("… / 8 h 32 min 7:05am"), banner)
-        assertTrue(banner.length <= NavBanner.MAX_CHARS, banner)
+    fun bottomBarSummarisesTheTrip() {
+        assertEquals("807 km · 8 h 32 min · ETA 8:09am", NavBanner.format("807 km", 512, 8 * 60 + 9))
     }
 
     @Test
     fun omitsMissingParts() {
-        assertEquals("Head north", NavBanner.format("", "Head north", 0, -1))
-        assertEquals("200 m / 12:00pm", NavBanner.format("200 m", "", 0, 12 * 60))
+        assertEquals("", NavBanner.format("", 0, -1))
+        assertEquals("5.4 km · ETA 12:00pm", NavBanner.format("5.4 km", 0, 12 * 60))
+    }
+
+    @Test
+    fun leftPanelGetsJustTheStreet() {
+        assertEquals("Gilbert Rd", NavBanner.street("Turn right onto Gilbert Rd"))
+        assertEquals("Cramer St", NavBanner.street("Head north on Cramer St"))
+        assertEquals("City Centre", NavBanner.street("towards City Centre"))
+        assertEquals("Turn left", NavBanner.street("Turn left"))
     }
 }

@@ -27,7 +27,7 @@ class ImageAckWaitTest {
         incoming.send(ack(100))
         incoming.send(NaviFrameView(ServiceType.IMAGE_ACK, byteArrayOf(1)))
         incoming.send(ack(102))
-        assertTrue(awaitImageAck(incoming, 102, 500) { ignored += it })
+        assertTrue(awaitImageAck(incoming, 102, 500, onIgnoredAck = { ignored += it }))
         assertEquals(listOf(100, null), ignored)
     }
 

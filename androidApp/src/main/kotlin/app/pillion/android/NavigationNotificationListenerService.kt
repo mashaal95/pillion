@@ -7,18 +7,28 @@ import android.util.Log
 import app.pillion.core.NavBanner
 import app.pillion.core.NavigationSnapshot
 import app.pillion.core.NavigationState
+import app.pillion.core.TurnApproach
 import java.util.Calendar
 
 class NavigationNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        connected = true
         Log.i(TAG, "nav listener: connected")
+        runCatching { activeNotifications }.getOrNull()?.filter { it.packageName == MAPS_PACKAGE }?.forEach(::describe)
         refreshFromActiveNotifications()
+    }
+
+    override fun onListenerDisconnected() {
+        connected = false
+        Log.i(TAG, "nav listener: disconnected")
+        super.onListenerDisconnected()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName != MAPS_PACKAGE) return
+        describe(sbn)
         if (isNavigationNotification(sbn.notification)) {
             applyNavigationNotification(sbn.notification)
         } else {
@@ -48,6 +58,26 @@ class NavigationNotificationListenerService : NotificationListenerService() {
         }
     }
 
+    /** Diagnostic: what Maps actually posted, including notifications we reject. */
+    @Suppress("DEPRECATION")
+    private fun describe(sbn: StatusBarNotification) {
+        val n = sbn.notification
+        val e = n.extras
+        val line = "id=${sbn.id} flags=0x${n.flags.toString(16)} category=${n.category} " +
+            "customView=${n.contentView != null || n.bigContentView != null} " +
+            "title='${e.getCharSequence(Notification.EXTRA_TITLE)}' text='${e.getCharSequence(Notification.EXTRA_TEXT)}' " +
+            "sub='${e.getCharSequence(Notification.EXTRA_SUB_TEXT)}' big='${e.getCharSequence(Notification.EXTRA_BIG_TEXT)}' " +
+            "info='${e.getCharSequence(Notification.EXTRA_INFO_TEXT)}' summary='${e.getCharSequence(Notification.EXTRA_SUMMARY_TEXT)}' " +
+            "accepted=${isNavigationNotification(n)}"
+        if (line != lastDescription) {
+            lastDescription = line
+            Log.i(TAG, "nav listener: maps $line")
+        }
+    }
+
+    private var lastDescription = ""
+    private val approach = TurnApproach()
+
     private fun isNavigationNotification(notification: Notification): Boolean {
         val isNavOrOngoing = notification.category == Notification.CATEGORY_NAVIGATION ||
             (notification.flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
@@ -63,9 +93,16 @@ class NavigationNotificationListenerService : NotificationListenerService() {
         val extras = notification.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
-        val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
+        // The trip summary ("12 min · 5.4 km · 8:22 am") is not in the same field on every Maps version.
+        val subText = TRIP_FIELDS
+            .mapNotNull { extras.getCharSequence(it)?.toString()?.trim() }
+            .filter { it.isNotEmpty() && it != title && it != text }
+            .distinct()
+            .joinToString(" · ")
 
         val combinedTurn = if (title.equals(text, ignoreCase = true)) title else "$title $text".trim()
+        // Placeholders with no turn in them; showing them blanked the panel to "0 m Rerouting...".
+        if (TRANSIENT_REGEX.containsMatchIn(combinedTurn)) return
         val distMatch = DISTANCE_REGEX.find(title) ?: DISTANCE_REGEX.find(text)
         val nextDist = distMatch?.groupValues?.get(1)?.replace(",", ".")?.toFloatOrNull() ?: 0f
         val nextUnit = distMatch?.groupValues?.get(2)?.lowercase() ?: "m"
@@ -84,25 +121,29 @@ class NavigationNotificationListenerService : NotificationListenerService() {
         val remHrMatch = HOURS_REGEX.find(subText)
         val remHours = remHrMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0
         val remMinsOnly = remMinMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0
-        val remMinutes = remHours * 60 + remMinsOnly
-
-        val etaMinutes = parseEtaMinutesAfterMidnight(subText, remMinutes)
+        val etaMinutes = parseEtaMinutesAfterMidnight(subText, remHours * 60 + remMinsOnly)
+        // Maps may give only the arrival time; the time left then follows from it.
+        val remMinutes = (remHours * 60 + remMinsOnly).takeIf { it > 0 || !TIME_REGEX.containsMatchIn(subText) }
+            ?: minutesUntil(etaMinutes)
         val icon = inferTurnIcon("$title $text")
         // parseEtaMinutesAfterMidnight falls back to "now"; don't show that as an arrival time.
         val hasEta = remMinutes > 0 || TIME_REGEX.containsMatchIn(subText)
         val banner = NavBanner.format(
-            turnDistance = distMatch?.value.orEmpty(),
-            instruction = if (distMatch != null) roadCandidate else combinedTurn,
+            remainingDistance = remDistMatch?.value.orEmpty(),
             remainingMinutes = remMinutes,
             etaMinutesAfterMidnight = if (hasEta) etaMinutes else -1,
         )
 
+        val street = NavBanner.street(roadCandidate)
+        val approach = approach.observe("$icon|$street", distMatch?.let { toMeters(nextDist, nextUnit) }, System.currentTimeMillis())
         val snapshot = NavigationSnapshot(
             active = true,
             turnIcon = icon,
-            nextTurnDistance = nextDist,
-            nextTurnUnit = nextUnit,
-            nextRoadName = roadCandidate,
+            nextTurnDistance = approach?.meters ?: nextDist,
+            nextTurnUnit = if (approach != null) "m" else nextUnit,
+            countdownFromMs = approach?.atMs ?: 0L,
+            approachMetersPerSecond = approach?.metersPerSecond ?: 0f,
+            nextRoadName = street,
             remainingDistance = remDist,
             remainingUnit = remUnit,
             remainingTimeMinutes = remMinutes,
@@ -115,15 +156,44 @@ class NavigationNotificationListenerService : NotificationListenerService() {
         }
     }
 
-    private companion object {
-        const val TAG = "Pillion"
-        const val MAPS_PACKAGE = "com.google.android.apps.maps"
-        val DISTANCE_REGEX = Regex("""(\d+(?:[.,]\d+)?)\s*(km|m|mi|ft|yd)\b""", RegexOption.IGNORE_CASE)
-        val HOURS_REGEX = Regex("""(\d+)\s*(?:hr|h)\b""", RegexOption.IGNORE_CASE)
-        val MINUTES_REGEX = Regex("""(\d+)\s*min\b""", RegexOption.IGNORE_CASE)
-        val TIME_REGEX = Regex("""(\d{1,2}):(\d{2})\s*(am|pm)?""", RegexOption.IGNORE_CASE)
+    companion object {
+        /** True while Android has this listener bound; access can be granted and this still be false. */
+        @Volatile var connected = false
+            private set
 
-        fun parseEtaMinutesAfterMidnight(subText: String, remainingMinutes: Int): Int {
+        private const val TAG = "Pillion"
+        private const val MAPS_PACKAGE = "com.google.android.apps.maps"
+        private val DISTANCE_REGEX = Regex("""(\d+(?:[.,]\d+)?)\s*(km|m|mi|ft|yd)\b""", RegexOption.IGNORE_CASE)
+        private val HOURS_REGEX = Regex("""(\d+)\s*(?:hr|h)\b""", RegexOption.IGNORE_CASE)
+        private val MINUTES_REGEX = Regex("""(\d+)\s*min\b""", RegexOption.IGNORE_CASE)
+        private val TIME_REGEX = Regex("""(\d{1,2}):(\d{2})\s*(am|pm)?""", RegexOption.IGNORE_CASE)
+
+        private val TRANSIENT_REGEX = Regex("""^(Rerouting|Starting navigation)""", RegexOption.IGNORE_CASE)
+
+        private fun toMeters(value: Float, unit: String): Float = when (unit.lowercase()) {
+            "km" -> value * 1000f
+            "mi" -> value * 1609.344f
+            "ft" -> value * 0.3048f
+            "yd" -> value * 0.9144f
+            else -> value
+        }
+
+        @Suppress("DEPRECATION")
+        private val TRIP_FIELDS = listOf(
+            Notification.EXTRA_SUB_TEXT,
+            Notification.EXTRA_BIG_TEXT,
+            Notification.EXTRA_INFO_TEXT,
+            Notification.EXTRA_SUMMARY_TEXT,
+        )
+
+        private fun minutesUntil(etaMinutesAfterMidnight: Int): Int {
+            if (etaMinutesAfterMidnight !in 0 until 24 * 60) return 0
+            val cal = Calendar.getInstance()
+            val now = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+            return (etaMinutesAfterMidnight - now + 24 * 60) % (24 * 60)
+        }
+
+        private fun parseEtaMinutesAfterMidnight(subText: String, remainingMinutes: Int): Int {
             val m = TIME_REGEX.find(subText)
             if (m != null) {
                 var hour = m.groupValues[1].toIntOrNull() ?: return -1
@@ -138,7 +208,7 @@ class NavigationNotificationListenerService : NotificationListenerService() {
             return cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
         }
 
-        fun inferTurnIcon(instruction: String): Byte {
+        private fun inferTurnIcon(instruction: String): Byte {
             val s = instruction.lowercase()
             return when {
                 "u-turn" in s || "u turn" in s ->

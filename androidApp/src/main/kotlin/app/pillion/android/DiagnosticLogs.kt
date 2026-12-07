@@ -222,6 +222,21 @@ object DiagnosticLogs {
                 p.inputStream.use { it.copyTo(out) }
             }
             out.closeEntry()
+
+            // The virtual-display helper runs as the shell user, so an app-side logcat can't see its
+            // lines. Read them through the same ADB shell that started it, plus the system's view
+            // of task moves and display power around each lock.
+            out.putNextEntry(ZipEntry("helper-logcat.txt"))
+            val helperLog = runCatching {
+                val adb = PillionAdb.getInstance(context)
+                check(adb.isConnected()) { "ADB shell not connected (start the dash once first)" }
+                adb.runShell(
+                    "logcat -d -v threadtime -s PillionDash:V ActivityTaskManager:I WindowManager:W " +
+                        "PowerManagerService:I DisplayPowerController:I KeyguardViewMediator:I",
+                )
+            }.getOrElse { "helper log unavailable: ${it.message}\n" }
+            out.write(helperLog.toByteArray())
+            out.closeEntry()
         }
         return zip
     }

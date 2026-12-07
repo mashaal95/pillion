@@ -19,6 +19,8 @@ internal object ServiceType {
     // image channel
     const val IMAGE = 0
     const val IMAGE_ACK = 80
+    /** Phone -> dash, empty payload: the reply to the dash asking for the map to stop. */
+    const val IMAGE_STOPPED = 20
     // post-auth setup burst
     const val NAV_STATUS = 2
     const val DAY_NIGHT = 31
@@ -33,4 +35,12 @@ internal object ServiceType {
     const val NAVIGATION_INFO = 19
     const val ETA = 1
     const val CUR_ROAD_NAME = 3
+    // route guidance (what StreetCross sends so the dash fills its left turn panel)
+    const val ROUTE_CALC_PROGRESS = 15
+    const val TBT_LIST = 5
+    const val TBT_LIST_DATA = 97
+    const val ACTIVE_TBT_INDEX = 6
+    // dash -> phone: payload[0] is a content type (1 = map, 2 = turn list)
+    const val START_CONTENT_REQUEST = 55
+    const val STOP_CONTENT_REQUEST = 56
 }

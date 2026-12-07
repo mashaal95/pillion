@@ -10,6 +10,7 @@ import android.content.BroadcastReceiver
 import android.content.IntentFilter
 import android.app.KeyguardManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.projection.MediaProjectionManager
 import android.os.Build
@@ -22,6 +23,7 @@ import app.pillion.core.DashMarginColor
 import app.pillion.core.DashDpi
 import app.pillion.core.DashImageType
 import app.pillion.core.DashResolution
+import app.pillion.core.Logger
 import app.pillion.core.MirrorEngine
 import app.pillion.core.ScreenSource
 import app.pillion.core.MirrorState
@@ -128,6 +130,22 @@ class CaptureService : Service() {
         }, fps)
     }
 
+    /** Android can leave a granted listener unbound after an app update; ask it to bind again. */
+    private fun reconnectNavListener() {
+        val listener = ComponentName(this, NavigationNotificationListenerService::class.java)
+        val granted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 &&
+            getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(listener)
+        val connected = NavigationNotificationListenerService.connected
+        Logger.d("nav listener: access granted=$granted connected=$connected")
+        if (!granted || connected) return
+        runCatching {
+            // Disabling then enabling the component makes the system drop and recreate the binding.
+            packageManager.setComponentEnabledSetting(listener, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+            packageManager.setComponentEnabledSetting(listener, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+            NotificationListenerService.requestRebind(listener)
+        }.onFailure { Logger.e("nav listener: rebind failed", it) }
+    }
+
     private fun startDashSession(quality: Int, fps: Int, resolution: DashResolution, component: String?, dpi: Int, margins: DashMargins, marginColor: DashMarginColor, cropEnabled: Boolean, cropTop: Int, cropBottom: Int) {
         if (component.isNullOrBlank()) {
             fail("Select an app to display in Settings")
@@ -141,13 +159,7 @@ class CaptureService : Service() {
         }
         val source = DashStreamScreenSource(this, dpi, margins, marginColor, cropEnabled, cropTop, cropBottom)
         dashSource = source
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            runCatching {
-                NotificationListenerService.requestRebind(
-                    ComponentName(this, NavigationNotificationListenerService::class.java),
-                )
-            }
-        }
+        reconnectNavListener()
         val modeSource = DashModeScreenSource(source)
         dashModeSource = modeSource
         dashTarget = component
@@ -241,6 +253,7 @@ class CaptureService : Service() {
         dashPromotedAtMs = at
         val generation = ++promotionGeneration
         dashSawLockedKeyguard = isKeyguardLockedNow()
+        Log.i(TAG, "dash: promote ($reason) locked=$dashSawLockedKeyguard")
         dashModeSource?.promote(component)
         scope.launch(Dispatchers.IO) {
             delay(250L)
@@ -257,6 +270,8 @@ class CaptureService : Service() {
     @Synchronized
     private fun demoteDash(reason: String, force: Boolean = false) {
         if (stopping || (!force && dashPromotedAtMs == 0L)) return
+        val age = if (dashPromotedAtMs != 0L) System.currentTimeMillis() - dashPromotedAtMs else -1L
+        Log.i(TAG, "dash: demote ($reason) ${age}ms after promote")
         dashPromotedAtMs = 0L
         promotionGeneration++
         dashSawLockedKeyguard = false

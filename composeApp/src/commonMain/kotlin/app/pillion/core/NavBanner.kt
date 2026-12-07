@@ -1,25 +1,24 @@
 package app.pillion.core
 
 /**
- * Text for the dash's bottom (road name) bar, e.g. "30 m Turn left onto High St / 10 min 9:45pm".
- * The turn distance comes first and only the instruction is shortened, so neither the distance nor
- * the destination time is lost on long road names.
+ * Dash text. The bottom bar carries the trip summary ("807 km · 8 h 32 min · ETA 8:09am"); the
+ * turn arrow, turn distance and [street] go to the dash's left-hand panel.
  */
 object NavBanner {
-    const val MAX_CHARS = 58
-
-    fun format(turnDistance: String, instruction: String, remainingMinutes: Int, etaMinutesAfterMidnight: Int): String {
-        val head = clean(turnDistance)
-        val body = clean(instruction)
-        val tail = listOf(duration(remainingMinutes), clock(etaMinutesAfterMidnight))
+    fun format(remainingDistance: String, remainingMinutes: Int, etaMinutesAfterMidnight: Int): String {
+        val eta = clock(etaMinutesAfterMidnight)
+        return listOf(clean(remainingDistance), duration(remainingMinutes), if (eta.isEmpty()) "" else "ETA $eta")
             .filter { it.isNotEmpty() }
-            .joinToString(" ")
-        val suffix = if (tail.isEmpty()) "" else " / $tail"
-        val prefix = if (head.isEmpty() || body.isEmpty()) head else "$head "
-        val room = (MAX_CHARS - prefix.length - suffix.length).coerceAtLeast(0)
-        val shortened = if (body.length <= room) body else body.take((room - 1).coerceAtLeast(0)).trimEnd() + "…"
-        return if (head.isEmpty() && body.isEmpty()) tail else prefix + shortened + suffix
+            .joinToString(" · ")
     }
+
+    /** The narrow left panel only has room for the street; the arrow already shows the manoeuvre. */
+    fun street(instruction: String): String {
+        val text = clean(instruction)
+        return STREET.find(text)?.groupValues?.get(1)?.trim()?.ifEmpty { null } ?: text
+    }
+
+    private val STREET = Regex("""\b(?:onto|on to|on|towards?)\s+(.+)$""", RegexOption.IGNORE_CASE)
 
     private fun clean(s: String) = s.replace(' ', ' ').replace(' ', ' ').replace(Regex("""\s+"""), " ").trim()
 

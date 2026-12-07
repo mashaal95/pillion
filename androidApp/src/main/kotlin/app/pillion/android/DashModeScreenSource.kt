@@ -14,6 +14,8 @@ class DashModeScreenSource(
     private val status = StatusScreenSource()
     @Volatile private var mode = Mode.STATUS
     @Volatile private var promoteStartFrameSeq = 0L
+    @Volatile private var promotedAtMs = 0L
+    @Volatile private var reportedStall = false
 
     override fun start() {
         status.start()
@@ -30,6 +32,11 @@ class DashModeScreenSource(
         Mode.PROMOTING -> {
             val fresh = dash.receivedFrameSequence() > promoteStartFrameSeq
             val frame = if (fresh) dash.latestFrame() else null
+            if (frame == null && !reportedStall && System.currentTimeMillis() - promotedAtMs > STALL_MS) {
+                // Seen as: phone blinks, dash shows the turn panel but no map.
+                reportedStall = true
+                Log.w(TAG, "VD: no frame from the helper ${STALL_MS}ms after PROMOTE (fresh=$fresh)")
+            }
             if (frame == null) status.latestFrame()
             else {
                 mode = Mode.DASH
@@ -44,6 +51,8 @@ class DashModeScreenSource(
         // Arm the cover *before* sending PROMOTE. Do not reveal the old task's
         // JPEG during relocation or a delayed VD restart.
         promoteStartFrameSeq = dash.receivedFrameSequence()
+        promotedAtMs = System.currentTimeMillis()
+        reportedStall = false
         status.reset()
         mode = Mode.PROMOTING
         dash.promote(component)
@@ -64,5 +73,8 @@ class DashModeScreenSource(
         status.stop()
     }
 
-    private companion object { const val TAG = "Pillion" }
+    private companion object {
+        const val TAG = "Pillion"
+        const val STALL_MS = 3000L
+    }
 }
