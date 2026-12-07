@@ -3,6 +3,7 @@ package app.pillion.android
 import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.util.Log
 import app.pillion.core.NavigationSnapshot
 import app.pillion.core.NavigationState
 import java.util.Calendar
@@ -11,42 +12,58 @@ class NavigationNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
-        runCatching {
-            activeNotifications?.firstOrNull { it.packageName == MAPS_PACKAGE }?.let(::processNotification)
-        }
+        Log.i(TAG, "nav listener: connected")
+        refreshFromActiveNotifications()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        processNotification(sbn)
+        if (sbn.packageName != MAPS_PACKAGE) return
+        if (isNavigationNotification(sbn.notification)) {
+            applyNavigationNotification(sbn.notification)
+        } else {
+            // Another Maps notification (e.g. summary/traffic/sync) arrived; re-check active ones
+            // rather than clearing an ongoing navigation session.
+            refreshFromActiveNotifications()
+        }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        if (sbn.packageName == MAPS_PACKAGE) {
+        if (sbn.packageName != MAPS_PACKAGE) return
+        refreshFromActiveNotifications()
+    }
+
+    private fun refreshFromActiveNotifications() {
+        val active = runCatching { activeNotifications }.getOrNull() ?: return
+        val mapsNav = active
+            .filter { it.packageName == MAPS_PACKAGE && isNavigationNotification(it.notification) }
+            .sortedBy { (it.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0 }
+            .firstOrNull()
+
+        if (mapsNav != null) {
+            applyNavigationNotification(mapsNav.notification)
+        } else if (NavigationState.active.value) {
+            Log.i(TAG, "nav listener: no active Maps navigation notification; clearing")
             NavigationState.clear()
         }
     }
 
-    private fun processNotification(sbn: StatusBarNotification) {
-        if (sbn.packageName != MAPS_PACKAGE) return
-        val notification = sbn.notification
-        val isNavigating = notification.category == Notification.CATEGORY_NAVIGATION ||
+    private fun isNavigationNotification(notification: Notification): Boolean {
+        val isNavOrOngoing = notification.category == Notification.CATEGORY_NAVIGATION ||
             (notification.flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
             (notification.flags and Notification.FLAG_FOREGROUND_SERVICE) != 0
+        if (!isNavOrOngoing) return false
+        val extras = notification.extras
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        return title.isNotEmpty() || text.isNotEmpty()
+    }
 
-        if (!isNavigating) {
-            NavigationState.clear()
-            return
-        }
-
+    private fun applyNavigationNotification(notification: Notification) {
         val extras = notification.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
         val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
 
-        // Google Maps notification typically formats:
-        //   title: "60 m" or "Turn left onto Cramer St"
-        //   text:  "Cramer St" or "60 m · Cramer St"
-        //   subText: "5 min · 2.1 km · 7:42 PM ETA"
         val combinedTurn = "$title $text".trim()
         val distMatch = DISTANCE_REGEX.find(title) ?: DISTANCE_REGEX.find(text)
         val nextDist = distMatch?.groupValues?.get(1)?.replace(",", ".")?.toFloatOrNull() ?: 0f
@@ -68,22 +85,25 @@ class NavigationNotificationListenerService : NotificationListenerService() {
         val etaMinutes = parseEtaMinutesAfterMidnight(subText, remMinutes)
         val icon = inferTurnIcon("$title $text")
 
-        NavigationState.update(
-            NavigationSnapshot(
-                active = true,
-                turnIcon = icon,
-                nextTurnDistance = nextDist,
-                nextTurnUnit = nextUnit,
-                nextRoadName = roadCandidate,
-                remainingDistance = remDist,
-                remainingUnit = remUnit,
-                remainingTimeMinutes = remMinutes,
-                etaMinutesAfterMidnight = etaMinutes,
-            ),
+        val snapshot = NavigationSnapshot(
+            active = true,
+            turnIcon = icon,
+            nextTurnDistance = nextDist,
+            nextTurnUnit = nextUnit,
+            nextRoadName = roadCandidate,
+            remainingDistance = remDist,
+            remainingUnit = remUnit,
+            remainingTimeMinutes = remMinutes,
+            etaMinutesAfterMidnight = etaMinutes,
         )
+        if (snapshot != NavigationState.snapshot.value) {
+            Log.i(TAG, "nav listener: active road='$roadCandidate' dist=$nextDist$nextUnit icon=$icon etaMin=$etaMinutes")
+            NavigationState.update(snapshot)
+        }
     }
 
     private companion object {
+        const val TAG = "Pillion"
         const val MAPS_PACKAGE = "com.google.android.apps.maps"
         val DISTANCE_REGEX = Regex("""(\d+(?:[.,]\d+)?)\s*(km|m|mi|ft|yd)\b""", RegexOption.IGNORE_CASE)
         val MINUTES_REGEX = Regex("""(\d+)\s*min\b""", RegexOption.IGNORE_CASE)

@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.ComponentName
 import android.content.Context
 import android.content.BroadcastReceiver
 import android.content.IntentFilter
@@ -14,6 +15,7 @@ import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.service.notification.NotificationListenerService
 import android.util.Log
 import app.pillion.core.DashMargins
 import app.pillion.core.DashMarginColor
@@ -139,6 +141,13 @@ class CaptureService : Service() {
         }
         val source = DashStreamScreenSource(this, dpi, margins, marginColor, cropEnabled, cropTop, cropBottom)
         dashSource = source
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            runCatching {
+                NotificationListenerService.requestRebind(
+                    ComponentName(this, NavigationNotificationListenerService::class.java),
+                )
+            }
+        }
         val modeSource = DashModeScreenSource(source)
         dashModeSource = modeSource
         dashTarget = component

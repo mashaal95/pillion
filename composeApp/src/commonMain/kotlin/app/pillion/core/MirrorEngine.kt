@@ -170,11 +170,15 @@ class MirrorEngine(
         var consecutiveTimeouts = 0
 
         var lastSnapshot = NavigationSnapshot()
+        var lastNavSyncMs = 0L
 
         while (running) {
             val currentNav = NavigationState.snapshot.value
-            if (currentNav != lastSnapshot) {
-                if (currentNav.active != lastSnapshot.active) {
+            val nowNavMs = nowMs()
+            val navChanged = currentNav != lastSnapshot
+            val periodicRefresh = currentNav.active && (nowNavMs - lastNavSyncMs >= 2000L)
+            if (navChanged || periodicRefresh) {
+                if (currentNav.active != lastSnapshot.active || periodicRefresh) {
                     val navStatus = if (currentNav.active) byteArrayOf(1, 0) else byteArrayOf(0, 0)
                     channel.write(NaviLiteCodec.build(FRAME_TYPE_PHONE, ServiceType.NAV_STATUS, PDT_VALUE, navStatus))
                     if (currentNav.active) {
@@ -182,7 +186,7 @@ class MirrorEngine(
                     }
                 }
                 if (currentNav.active) {
-                    if (currentNav.nextRoadName != lastSnapshot.nextRoadName && currentNav.nextRoadName.isNotEmpty()) {
+                    if (currentNav.nextRoadName.isNotEmpty()) {
                         val roadBytes = currentNav.nextRoadName.encodeToByteArray().take(64).toByteArray()
                         channel.write(NaviLiteCodec.build(FRAME_TYPE_PHONE, ServiceType.CUR_ROAD_NAME, PDT_POINTER, roadBytes))
                     }
@@ -197,6 +201,7 @@ class MirrorEngine(
                             currentNav.packNavigationInfo(),
                         ),
                     )
+                    lastNavSyncMs = nowNavMs
                 }
                 lastSnapshot = currentNav
             }
