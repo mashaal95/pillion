@@ -15,4 +15,5 @@ data class MirrorSettings(
     val dashMargins: DashMargins = DashMargins(),
     val dashMarginColor: DashMarginColor = DashMarginColor.Black,
     val dashImageType: DashImageType = DashImageType.DEFAULT,
+    val dashCropEnabled: Boolean = false,
 )

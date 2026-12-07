@@ -162,6 +162,7 @@ class MainActivity : ComponentActivity() {
             .putExtra(CaptureService.EXTRA_MARGIN_LEFT, settings.dashMargins.left)
             .putExtra(CaptureService.EXTRA_MARGIN_BOTTOM, settings.dashMargins.bottom)
             .putExtra(CaptureService.EXTRA_MARGIN_COLOR, settings.dashMarginColor.name)
+            .putExtra(CaptureService.EXTRA_CROP_ENABLED, settings.dashCropEnabled)
             .putExtra(CaptureService.EXTRA_QUALITY, settings.quality)
             .putExtra(CaptureService.EXTRA_MAX_FPS, settings.maxFps)
             .putExtra(CaptureService.EXTRA_IMAGE_TYPE, settings.dashImageType.wire)

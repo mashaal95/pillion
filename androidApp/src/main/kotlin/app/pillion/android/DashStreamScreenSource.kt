@@ -29,6 +29,7 @@ class DashStreamScreenSource(
     dpi: Int = DashDpi.DEFAULT,
     private val margins: DashMargins = DashMargins(),
     private val marginColor: DashMarginColor = DashMarginColor.Black,
+    private val cropEnabled: Boolean = false,
 ) : ScreenSource {
     private val appContext = context.applicationContext
     private val sessionDpi = DashDpi.snap(dpi)
@@ -146,7 +147,7 @@ class DashStreamScreenSource(
     }
 
     private fun sendSize(request: DashSizeRequest) {
-        send("SIZE ${request.width} ${request.height} ${request.revision} $sessionDpi ${margins.left} ${margins.bottom} ${marginColor.name}\n")
+        send("SIZE ${request.width} ${request.height} ${request.revision} $sessionDpi ${margins.left} ${margins.bottom} ${marginColor.name} $cropEnabled\n")
     }
 
     /** Incremented only after a size-validated helper JPEG is received. */
@@ -191,7 +192,7 @@ class DashStreamScreenSource(
             latest = null
             gate.reconnect()
         }
-        request?.let { send(s, "SIZE ${it.width} ${it.height} ${it.revision} $sessionDpi ${margins.left} ${margins.bottom} ${marginColor.name}\n") }
+        request?.let { send(s, "SIZE ${it.width} ${it.height} ${it.revision} $sessionDpi ${margins.left} ${margins.bottom} ${marginColor.name} $cropEnabled\n") }
         val component = desiredComponent
         if (component == null) {
             if (explicitDemote) send(s, "DEMOTE\n")

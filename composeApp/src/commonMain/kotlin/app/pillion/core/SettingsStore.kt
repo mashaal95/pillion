@@ -24,6 +24,8 @@ interface SettingsStore {
     fun setDashMarginColor(color: DashMarginColor) {}
     fun dashImageType(): DashImageType = DashImageType.DEFAULT
     fun setDashImageType(type: DashImageType) {}
+    fun dashCropEnabled(): Boolean = false
+    fun setDashCropEnabled(enabled: Boolean) {}
 
     /** Package selected for dedicated VD. Null means no choice yet. */
     fun dashAppPackage(): String? = null

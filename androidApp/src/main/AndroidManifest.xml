@@ -81,6 +81,15 @@
             android:exported="false"
             android:foregroundServiceType="mediaProjection|connectedDevice" />
 
+        <service
+            android:name="app.pillion.android.NavigationNotificationListenerService"
+            android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <!-- Shares the diagnostic log zip from Settings → "Share diagnostic logs". -->
         <provider
             android:name="androidx.core.content.FileProvider"

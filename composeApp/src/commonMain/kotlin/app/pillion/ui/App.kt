@@ -80,6 +80,7 @@ fun App(
         var dashMargins by remember { mutableStateOf(settingsStore?.dashMargins() ?: DashMargins()) }
         var dashMarginColor by remember { mutableStateOf(settingsStore?.dashMarginColor() ?: DashMarginColor.Black) }
         var dashImageType by remember { mutableStateOf(settingsStore?.dashImageType() ?: DashImageType.DEFAULT) }
+        var dashCropEnabled by remember { mutableStateOf(settingsStore?.dashCropEnabled() ?: false) }
         var dashAppPackage by remember { mutableStateOf(settingsStore?.dashAppPackage()) }
         val dashApps = remember(dashAppCatalog) { dashAppCatalog?.availableApps().orEmpty() }
         var dashStartError by remember { mutableStateOf<String?>(null) }
@@ -115,6 +116,8 @@ fun App(
                 onMaxFps = { maxFps = it },
                 dashImageType = dashImageType,
                 onDashImageType = { dashImageType = it; settingsStore?.setDashImageType(it) },
+                dashCropEnabled = dashCropEnabled,
+                onDashCropEnabled = { dashCropEnabled = it; settingsStore?.setDashCropEnabled(it) },
                 themeMode = themeMode,
                 onThemeMode = { themeMode = it; settingsStore?.setThemeMode(it) },
                 dashSupported = dashSetup != null,
@@ -171,7 +174,7 @@ fun App(
                         dashStartError = "The selected app is unavailable. Choose another app in Settings."
                     } else {
                         dashStartError = null
-                        onStartDash?.invoke(MirrorSettings(quality, maxFps, dashResolution, dashDpi, dashMargins, dashMarginColor, dashImageType))
+                        onStartDash?.invoke(MirrorSettings(quality, maxFps, dashResolution, dashDpi, dashMargins, dashMarginColor, dashImageType, dashCropEnabled))
                     }
                 },
                 onStopDash = { onStopDash?.invoke() },

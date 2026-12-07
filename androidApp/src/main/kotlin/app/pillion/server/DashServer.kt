@@ -106,6 +106,7 @@ object DashServer {
     @Volatile private var outputHeight = 240
     private var margins = DashMargins()
     private var marginColor = DashMarginColor.Black
+    private var cropEnabled = false
     private var quality = 40
     private var lastEncodeMs = 0L
     private var encodeWindowStartMs = 0L
@@ -338,11 +339,13 @@ object DashServer {
         val left = parts.getOrNull(4)?.toIntOrNull() ?: 0
         val bottom = parts.getOrNull(5)?.toIntOrNull() ?: 0
         val requestedColor = DashMarginColor.fromName(parts.getOrNull(6))
+        val requestedCropEnabled = parts.getOrNull(7)?.toBooleanStrictOrNull() ?: false
         val requestedMargins = DashMargins.clamped(left, bottom)
         if (w !in 1..4096 || h !in 1..4096 ||
             w <= requestedMargins.left || h <= requestedMargins.bottom || revision <= 0 ||
             requestedDpi !in DashDpi.MIN..DashDpi.MAX || requestedDpi % DashDpi.STEP != 0) return null
-        val size = DashCaptureGeometry.forMargins(preferredVirtualWidth, w, h, requestedMargins)
+        val baseSize = DashCaptureGeometry.forMargins(preferredVirtualWidth, w, h, requestedMargins)
+        val size = if (requestedCropEnabled) app.pillion.core.DashCaptureSize(baseSize.width, baseSize.height + 192) else baseSize
         val handler = captureHandler ?: return null
         val completion = CountDownLatch(1)
         var successful = false
@@ -355,7 +358,7 @@ object DashServer {
                     virtualWidth == size.width && virtualHeight == size.height &&
                     outputWidth == w && outputHeight == h &&
                     virtualDpi == requestedDpi && margins == requestedMargins &&
-                    marginColor == requestedColor
+                    marginColor == requestedColor && cropEnabled == requestedCropEnabled
                 if (reuse) {
                     successful = true
                     Log.i(TAG, "VD SIZE_REUSE revision=$revision output=${w}x$h; cached JPEG retained")
@@ -387,6 +390,7 @@ object DashServer {
                 virtualDpi = requestedDpi
                 margins = requestedMargins
                 marginColor = requestedColor
+                cropEnabled = requestedCropEnabled
                 outputWidth = w
                 outputHeight = h
                 latestJpeg = null
@@ -790,12 +794,17 @@ object DashServer {
         } else {
             Bitmap.createBitmap(padded, 0, 0, virtualWidth, virtualHeight)
         }
+        val cropped = if (cropEnabled && bitmap.height > 192) {
+            Bitmap.createBitmap(bitmap, 0, 96, bitmap.width, bitmap.height - 192)
+        } else {
+            bitmap
+        }
         val usableWidth = outputWidth - margins.left
         val usableHeight = outputHeight - margins.bottom
-        val scaled = if (bitmap.width == usableWidth && bitmap.height == usableHeight) {
-            bitmap
+        val scaled = if (cropped.width == usableWidth && cropped.height == usableHeight) {
+            cropped
         } else {
-            Bitmap.createScaledBitmap(bitmap, usableWidth, usableHeight, true)
+            Bitmap.createScaledBitmap(cropped, usableWidth, usableHeight, true)
         }
         val output = if (margins.left == 0 && margins.bottom == 0) {
             scaled
@@ -809,7 +818,8 @@ object DashServer {
         val out = ByteArrayOutputStream()
         output.compress(Bitmap.CompressFormat.JPEG, quality, out)
         if (output !== scaled) output.recycle()
-        if (scaled !== bitmap) scaled.recycle()
+        if (scaled !== cropped) scaled.recycle()
+        if (cropped !== bitmap) cropped.recycle()
         if (bitmap !== padded) bitmap.recycle()
         padded.recycle()
         return out.toByteArray()

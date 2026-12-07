@@ -167,7 +167,22 @@ class MirrorEngine(
         var ackMsTotal = 0L
         var ackMsMax = 0L
         var consecutiveTimeouts = 0
+
+        var lastNavActive = false
+        var lastRoadName = ""
+
         while (running) {
+            if (NavigationState.active.value != lastNavActive) {
+                lastNavActive = NavigationState.active.value
+                val navStatus = if (lastNavActive) byteArrayOf(1, 0) else byteArrayOf(0, 0)
+                channel.write(NaviLiteCodec.build(FRAME_TYPE_PHONE, ServiceType.NAV_STATUS, PDT_VALUE, navStatus))
+            }
+            if (lastNavActive && NavigationState.turnText.value != lastRoadName) {
+                lastRoadName = NavigationState.turnText.value
+                val bytes = lastRoadName.encodeToByteArray().take(64).toByteArray()
+                channel.write(NaviLiteCodec.build(FRAME_TYPE_PHONE, ServiceType.CUR_ROAD_NAME, PDT_POINTER, bytes))
+            }
+
             val jpeg = screen.latestFrame()
             if (jpeg == null) {
                 if (!waitedForFrame) {

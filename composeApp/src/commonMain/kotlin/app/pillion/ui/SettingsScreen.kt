@@ -77,6 +77,8 @@ internal fun SettingsScreen(
     onMaxFps: (Int) -> Unit,
     dashImageType: DashImageType = DashImageType.DEFAULT,
     onDashImageType: (DashImageType) -> Unit = {},
+    dashCropEnabled: Boolean = false,
+    onDashCropEnabled: (Boolean) -> Unit = {},
     themeMode: ThemeMode,
     onThemeMode: (ThemeMode) -> Unit,
     dashSupported: Boolean = false,
@@ -262,6 +264,21 @@ internal fun SettingsScreen(
             SettingSlider("Image quality", "$quality", quality.toFloat(), 10f, 80f) { onQuality(it.roundToInt()) }
             GroupDivider()
             SettingSlider("Max frame rate", "$maxFps fps", maxFps.toFloat(), 1f, 15f, steps = 13) { onMaxFps(it.roundToInt()) }
+            GroupDivider()
+            Row(
+                Modifier.fillMaxWidth().clickable { onDashCropEnabled(!dashCropEnabled) }.padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Crop Navigation UI", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Crops top/bottom bars when navigating",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = dashCropEnabled, onCheckedChange = onDashCropEnabled)
+            }
             GroupDivider()
             ImageTypeSelector(dashImageType, onDashImageType)
         }

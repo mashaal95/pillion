@@ -26,7 +26,7 @@ class Handshake(
         val partNumber = Auth.partNumber(secData.payload)
         Logger.d("handshake: SEC_DATA part=$partNumber")
         send(ServiceType.SEC_DATA_ACK, PDT_POINTER, Auth.secDataAckPayload(secData.payload))
-        for ((svc, pdt, payload) in SETUP_BURST) send(svc, pdt, payload)
+        for ((svc, pdt, payload) in getSetupBurst()) send(svc, pdt, payload)
         Logger.d("handshake: setup burst sent, authenticated")
         return NaviLiteDisplay.forCcuPartNumber(partNumber)
     }
@@ -44,10 +44,12 @@ class Handshake(
     private companion object {
         // appVersion 1820 (0x071c) + extra
         val AUTH_REQUEST_PAYLOAD = byteArrayOf(0x1c, 0x07, 0, 1, 0, 0, 0, 0)
+    }
 
-        // The post-auth setup the dash expects before it renders images.
-        val SETUP_BURST: List<Triple<Int, Int, ByteArray>> = listOf(
-            Triple(ServiceType.NAV_STATUS, PDT_VALUE, byteArrayOf(0, 0)),
+    private fun getSetupBurst(): List<Triple<Int, Int, ByteArray>> {
+        val navStatus = if (NavigationState.active.value) byteArrayOf(1, 0) else byteArrayOf(0, 0)
+        return listOf(
+            Triple(ServiceType.NAV_STATUS, PDT_VALUE, navStatus),
             Triple(ServiceType.DAY_NIGHT, PDT_VALUE, byteArrayOf(1, 0)),
             Triple(ServiceType.HOME, PDT_VALUE, byteArrayOf(0, 0)),
             Triple(ServiceType.OFFICE, PDT_VALUE, byteArrayOf(0, 0)),

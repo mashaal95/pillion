@@ -53,6 +53,8 @@ class AndroidSettingsStore(context: Context) : SettingsStore {
     override fun setDashMarginColor(color: DashMarginColor) { prefs.edit().putString("dash_margin_color", color.name).apply() }
     override fun dashImageType() = DashImageType.fromName(prefs.getString("dash_image_type", null))
     override fun setDashImageType(type: DashImageType) { prefs.edit().putString("dash_image_type", type.name).apply() }
+    override fun dashCropEnabled() = prefs.getBoolean("dash_crop", false)
+    override fun setDashCropEnabled(enabled: Boolean) { prefs.edit().putBoolean("dash_crop", enabled).apply() }
 
     override fun dashAppPackage(): String? = prefs.getString(KEY_DASH_APP, null)
 
