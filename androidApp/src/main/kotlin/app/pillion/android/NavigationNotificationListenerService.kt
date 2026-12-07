@@ -80,10 +80,14 @@ class NavigationNotificationListenerService : NotificationListenerService() {
         val remUnit = remDistMatch?.groupValues?.get(2)?.lowercase() ?: nextUnit
 
         val remMinMatch = MINUTES_REGEX.find(subText)
-        val remMinutes = remMinMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val remHrMatch = HOURS_REGEX.find(subText)
+        val remHours = remHrMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val remMinsOnly = remMinMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val remMinutes = remHours * 60 + remMinsOnly
 
         val etaMinutes = parseEtaMinutesAfterMidnight(subText, remMinutes)
         val icon = inferTurnIcon("$title $text")
+        val banner = formatBottomBanner(title, text, nextDist, nextUnit, remHours, remMinsOnly, etaMinutes)
 
         val snapshot = NavigationSnapshot(
             active = true,
@@ -95,9 +99,10 @@ class NavigationNotificationListenerService : NotificationListenerService() {
             remainingUnit = remUnit,
             remainingTimeMinutes = remMinutes,
             etaMinutesAfterMidnight = etaMinutes,
+            bannerText = banner,
         )
         if (snapshot != NavigationState.snapshot.value) {
-            Log.i(TAG, "nav listener: active road='$roadCandidate' dist=$nextDist$nextUnit icon=$icon etaMin=$etaMinutes")
+            Log.i(TAG, "nav listener: active banner='$banner' road='$roadCandidate' dist=$nextDist$nextUnit icon=$icon etaMin=$etaMinutes")
             NavigationState.update(snapshot)
         }
     }
@@ -106,8 +111,59 @@ class NavigationNotificationListenerService : NotificationListenerService() {
         const val TAG = "Pillion"
         const val MAPS_PACKAGE = "com.google.android.apps.maps"
         val DISTANCE_REGEX = Regex("""(\d+(?:[.,]\d+)?)\s*(km|m|mi|ft|yd)\b""", RegexOption.IGNORE_CASE)
+        val HOURS_REGEX = Regex("""(\d+)\s*(?:hr|h)\b""", RegexOption.IGNORE_CASE)
         val MINUTES_REGEX = Regex("""(\d+)\s*min\b""", RegexOption.IGNORE_CASE)
         val TIME_REGEX = Regex("""(\d{1,2}):(\d{2})\s*(am|pm)?""", RegexOption.IGNORE_CASE)
+
+        fun formatBottomBanner(
+            title: String,
+            text: String,
+            nextDist: Float,
+            nextUnit: String,
+            remHours: Int,
+            remMinsOnly: Int,
+            etaMinutes: Int,
+        ): String {
+            val turnPart = when {
+                title.isNotEmpty() && text.isNotEmpty() && !title.equals(text, ignoreCase = true) -> {
+                    if (DISTANCE_REGEX.matches(title)) "$text ($title)"
+                    else "$title $text"
+                }
+                title.isNotEmpty() -> title
+                else -> text
+            }.replace(Regex("""\s+"""), " ").trim()
+
+            val durPart = when {
+                remHours > 0 && remMinsOnly > 0 -> "${remHours}h${remMinsOnly}m"
+                remHours > 0 -> "${remHours}h"
+                remMinsOnly > 0 -> "${remMinsOnly}m"
+                else -> ""
+            }
+            val etaPart = if (etaMinutes in 0 until 24 * 60) {
+                val h24 = etaMinutes / 60
+                val m = etaMinutes % 60
+                val h12 = when {
+                    h24 == 0 -> 12
+                    h24 > 12 -> h24 - 12
+                    else -> h24
+                }
+                val suffix = if (h24 >= 12) "pm" else "am"
+                "$h12:${m.toString().padStart(2, '0')}$suffix"
+            } else {
+                ""
+            }
+            val destPart = listOf(durPart, etaPart).filter { it.isNotEmpty() }.joinToString(" ")
+            val combined = if (destPart.isNotEmpty() && turnPart.isNotEmpty()) {
+                "$turnPart / $destPart"
+            } else {
+                turnPart.ifEmpty { destPart }
+            }
+            return if (combined.length <= 58) combined else {
+                val maxTurn = (58 - destPart.length - 4).coerceAtLeast(12)
+                if (destPart.isNotEmpty()) "${turnPart.take(maxTurn).trimEnd()}… / $destPart"
+                else combined.take(58)
+            }
+        }
 
         fun parseEtaMinutesAfterMidnight(subText: String, remainingMinutes: Int): Int {
             val m = TIME_REGEX.find(subText)

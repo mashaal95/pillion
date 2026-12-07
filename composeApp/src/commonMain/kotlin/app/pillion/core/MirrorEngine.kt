@@ -186,8 +186,9 @@ class MirrorEngine(
                     }
                 }
                 if (currentNav.active) {
-                    if (currentNav.nextRoadName.isNotEmpty()) {
-                        val roadBytes = currentNav.nextRoadName.encodeToByteArray().take(64).toByteArray()
+                    val roadText = currentNav.bannerText.ifEmpty { currentNav.nextRoadName }
+                    if (roadText.isNotEmpty()) {
+                        val roadBytes = roadText.encodeToByteArray().take(64).toByteArray()
                         channel.write(NaviLiteCodec.build(FRAME_TYPE_PHONE, ServiceType.CUR_ROAD_NAME, PDT_POINTER, roadBytes))
                     }
                     currentNav.packEta()?.let { etaBytes ->

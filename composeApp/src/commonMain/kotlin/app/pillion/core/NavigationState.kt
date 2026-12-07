@@ -12,6 +12,7 @@ data class NavigationSnapshot(
     val remainingUnit: String = "km",
     val remainingTimeMinutes: Int = 0,
     val etaMinutesAfterMidnight: Int = -1,
+    val bannerText: String = "",
 ) {
     /**
      * Packs Service 19 (NAVIGATION_INFO_UPDATE) matching libnaviliteprotocol.so
