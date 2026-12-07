@@ -4,6 +4,7 @@ import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import app.pillion.core.NavBanner
 import app.pillion.core.NavigationSnapshot
 import app.pillion.core.NavigationState
 import java.util.Calendar
@@ -64,7 +65,7 @@ class NavigationNotificationListenerService : NotificationListenerService() {
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
         val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
 
-        val combinedTurn = "$title $text".trim()
+        val combinedTurn = if (title.equals(text, ignoreCase = true)) title else "$title $text".trim()
         val distMatch = DISTANCE_REGEX.find(title) ?: DISTANCE_REGEX.find(text)
         val nextDist = distMatch?.groupValues?.get(1)?.replace(",", ".")?.toFloatOrNull() ?: 0f
         val nextUnit = distMatch?.groupValues?.get(2)?.lowercase() ?: "m"
@@ -87,7 +88,14 @@ class NavigationNotificationListenerService : NotificationListenerService() {
 
         val etaMinutes = parseEtaMinutesAfterMidnight(subText, remMinutes)
         val icon = inferTurnIcon("$title $text")
-        val banner = formatBottomBanner(title, text, nextDist, nextUnit, remHours, remMinsOnly, etaMinutes)
+        // parseEtaMinutesAfterMidnight falls back to "now"; don't show that as an arrival time.
+        val hasEta = remMinutes > 0 || TIME_REGEX.containsMatchIn(subText)
+        val banner = NavBanner.format(
+            turnDistance = distMatch?.value.orEmpty(),
+            instruction = if (distMatch != null) roadCandidate else combinedTurn,
+            remainingMinutes = remMinutes,
+            etaMinutesAfterMidnight = if (hasEta) etaMinutes else -1,
+        )
 
         val snapshot = NavigationSnapshot(
             active = true,
@@ -114,56 +122,6 @@ class NavigationNotificationListenerService : NotificationListenerService() {
         val HOURS_REGEX = Regex("""(\d+)\s*(?:hr|h)\b""", RegexOption.IGNORE_CASE)
         val MINUTES_REGEX = Regex("""(\d+)\s*min\b""", RegexOption.IGNORE_CASE)
         val TIME_REGEX = Regex("""(\d{1,2}):(\d{2})\s*(am|pm)?""", RegexOption.IGNORE_CASE)
-
-        fun formatBottomBanner(
-            title: String,
-            text: String,
-            nextDist: Float,
-            nextUnit: String,
-            remHours: Int,
-            remMinsOnly: Int,
-            etaMinutes: Int,
-        ): String {
-            val turnPart = when {
-                title.isNotEmpty() && text.isNotEmpty() && !title.equals(text, ignoreCase = true) -> {
-                    if (DISTANCE_REGEX.matches(title)) "$text ($title)"
-                    else "$title $text"
-                }
-                title.isNotEmpty() -> title
-                else -> text
-            }.replace(Regex("""\s+"""), " ").trim()
-
-            val durPart = when {
-                remHours > 0 && remMinsOnly > 0 -> "${remHours}h${remMinsOnly}m"
-                remHours > 0 -> "${remHours}h"
-                remMinsOnly > 0 -> "${remMinsOnly}m"
-                else -> ""
-            }
-            val etaPart = if (etaMinutes in 0 until 24 * 60) {
-                val h24 = etaMinutes / 60
-                val m = etaMinutes % 60
-                val h12 = when {
-                    h24 == 0 -> 12
-                    h24 > 12 -> h24 - 12
-                    else -> h24
-                }
-                val suffix = if (h24 >= 12) "pm" else "am"
-                "$h12:${m.toString().padStart(2, '0')}$suffix"
-            } else {
-                ""
-            }
-            val destPart = listOf(durPart, etaPart).filter { it.isNotEmpty() }.joinToString(" ")
-            val combined = if (destPart.isNotEmpty() && turnPart.isNotEmpty()) {
-                "$turnPart / $destPart"
-            } else {
-                turnPart.ifEmpty { destPart }
-            }
-            return if (combined.length <= 58) combined else {
-                val maxTurn = (58 - destPart.length - 4).coerceAtLeast(12)
-                if (destPart.isNotEmpty()) "${turnPart.take(maxTurn).trimEnd()}… / $destPart"
-                else combined.take(58)
-            }
-        }
 
         fun parseEtaMinutesAfterMidnight(subText: String, remainingMinutes: Int): Int {
             val m = TIME_REGEX.find(subText)
